@@ -1,27 +1,26 @@
-from config import CHAT_MODEL, TOP_K
-from store import get_openai, search
- 
-SYSTEM_PROMPT = (
-    "You answer questions using ONLY the numbered context excerpts provided. "
-    "Cite the excerpts you used like [1] or [2]. "
-    "If the answer is not in the excerpts, say: "
-    "\"I couldn't find that in the provided documents.\" Do not guess."
-)
- 
- 
-def answer_question(question, k=TOP_K):
-    hits = search(question, k)
- 
+"""Retrieve chunks, ask the LLM, return the answer and its sources"""
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_openai import ChatOpenAI
+
+from config import CHAT_MODEL,TOP_K
+
+prompt = ChatPromptTemplate.from_messages([
+      ("system",
+     "Answer the question using ONLY the numbered context excerpts. "
+     "Cite the excerpts you used like [1] or [2]. "
+     "If the answer is not in the excerpts, say you couldn't find it in the "
+     "provided documents. Do not guess."),
+    ("human", "Context:\n{context}\n\nQuestion: {question}"),
+])
+
+def answer_question(retriever,question):
+    #Langchain "chain": prompt -> model -> plain text
+    chain = prompt | ChatOpenAI(model=CHAT_MODEL,temperature=0) | StrOutputParser()
+    docs = retriever.invoke(question)[:TOP_K]
     context = "\n\n".join(
-        f"[{i}] (source: {h['doc']}, page {h['page']})\n{h['text']}"
-        for i, h in enumerate(hits, start=1)
+         f"[{i}] ({d.metadata['source']}, page {d.metadata['page'] + 1})\n{d.page_content}"
+        for i, d in enumerate(docs, start=1)
     )
-    response = get_openai().chat.completions.create(
-        model=CHAT_MODEL,
-        temperature=0,  # same question -> same answer, good for testing
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {question}"},
-        ],
-    )
-    return {"answer": response.choices[0].message.content.strip(), "sources": hits}
+    answer = chain.invoke({"context": context, "question": question})
+    return answer, docs

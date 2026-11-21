@@ -1,4 +1,9 @@
-openai>=1.40.0
-chromadb>=0.5.0
-pypdf>=4.0.0
-python-dotenv>=1.0.0
+langchain-core
+langchain-classic
+langchain-community
+langchain-openai
+langchain-chroma
+langchain-textsplitters
+pypdf
+rank-bm25
+python-dotenv
