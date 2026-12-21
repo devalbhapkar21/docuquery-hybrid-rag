@@ -10,7 +10,8 @@ prompt = ChatPromptTemplate.from_messages([
      "Answer the question using ONLY the numbered context excerpts. "
      "Cite the excerpts you used like [1] or [2]. "
      "If the answer is not in the excerpts, say you couldn't find it in the "
-     "provided documents. Do not guess."),
+     "provided documents. Do not guess. "
+     "Write any math in plain text, not LaTeX."),
     ("human", "Context:\n{context}\n\nQuestion: {question}"),
 ])
 
