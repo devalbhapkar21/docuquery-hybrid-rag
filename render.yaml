@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: rag-chatbot
+    runtime: python
+    plan: free
+    # The index is built here because chroma-db/ is not in git and Render's
+    # disk is reset on every deploy/restart. Build output is kept across restarts.
+    buildCommand: pip install -r requirements.txt && python ingest.py
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.10.5
+      - key: OPENAI_API_KEY
+        sync: false # Render asks for the value; never commit it

@@ -40,4 +40,6 @@ def ingest():
     get_vectorstore().add_documents(chunks)
     print("Done. Database ready")
 
-    
+
+if __name__ == "__main__":
+    ingest()

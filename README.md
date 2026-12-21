@@ -22,6 +22,9 @@ Question -> [Chroma vector search + BM25 keyword search] -> merged top 3 -> LLM 
 RAG-Chatbot/
 ├── data/                # input PDFs
 ├── chroma_db/           # vector database (auto-created, git-ignored)
+├── app.py               # FastAPI server: chat page + API
+├── static/index.html    # chat page
+├── render.yaml          # Render deployment config
 ├── main.py              # entry point: terminal prompt, prints answer + sources
 ├── config.py            # all settings in one place
 ├── ingest.py            # load PDFs -> split -> embed -> store in Chroma
@@ -79,6 +82,28 @@ TOP SOURCES:
       "a subset of the pre-trained parameters. LoRA takes a step further..."
 ```
  
+## Web app and API
+
+```bash
+uvicorn app:app --reload
+```
+
+Open http://localhost:8000 for the chat page, or http://localhost:8000/docs for the API docs.
+
+* `POST /ask` with `{"question": "..."}` returns `{"answer": "...", "sources": [{"document", "page", "start_index", "snippet"}]}`
+* `GET /health` is the health check
+
+## Deploy on Render
+
+1. In Render: **New > Blueprint**, select this repo (it reads `render.yaml`).
+2. Enter `OPENAI_API_KEY` when asked, then deploy.
+
+The build step runs `python ingest.py`, so the PDFs in `data/` are re-embedded on
+every deploy. To change documents, commit the new PDFs and push.
+
+The app has no login: anyone with the URL can spend your OpenAI credit, so set a
+usage limit on the OpenAI key.
+
 ## Chunking strategy (and why)
  
 | Setting | Value | Reason |

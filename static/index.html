@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF RAG Chatbot</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark;
+    --bg: light-dark(#f6f7f5, #151917); --card: light-dark(#fff, #1e2421);
+    --text: light-dark(#1c2420, #e6ebe8); --muted: light-dark(#5b6760, #9caaa2);
+    --line: light-dark(#d9dfdb, #343d38); --accent: light-dark(#176b4d, #6fcfa6);
+    --on-accent: light-dark(#fff, #10201a); --error: light-dark(#a32a1f, #ff9b8f); }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column;
+    background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }
+  header, main, form { width: 100%; max-width: 780px; margin: 0 auto; padding: 16px; }
+  h1 { margin: 0; font-size: 1.2rem; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: .9rem; }
+  main { flex: 1; overflow-y: auto; }
+  button, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .example { display: block; width: 100%; text-align: left; margin: 8px 0; padding: 12px 14px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  .example:hover { border-color: var(--accent); }
+  .question { width: fit-content; max-width: 85%; margin: 20px 0 12px auto; padding: 10px 14px;
+    background: var(--accent); color: var(--on-accent); border-radius: 14px; }
+  .question, .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .answer { padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  .pending { color: var(--muted); }
+  .error { color: var(--error); }
+  .cite { padding: 0 2px; border: 0; background: none; color: var(--accent); font-weight: 600; }
+  .sources { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; font-size: .9rem; }
+  .sources h2 { margin: 0 0 4px; font-size: .9rem; color: var(--muted); }
+  details { padding: 4px 0; overflow-wrap: anywhere; }
+  summary { cursor: pointer; }
+  details p { margin: 4px 0 4px 18px; color: var(--muted); }
+  form { display: flex; gap: 8px; align-items: flex-end; }
+  textarea { flex: 1; min-width: 0; resize: none; padding: 11px 14px; background: var(--card);
+    border: 1px solid var(--line); border-radius: 10px; }
+  form button { padding: 12px 20px; border: 0; border-radius: 10px; background: var(--accent);
+    color: var(--on-accent); font-weight: 600; }
+  form button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PDF RAG Chatbot</h1>
+  <p>Ask about the Transformer, BERT, LLaMA, LoRA and RAG papers. Each question is answered on its own.</p>
+</header>
+<main id="chat" aria-live="polite">
+  <div id="examples">
+    <button class="example" type="button">How does LoRA reduce the number of trainable parameters?</button>
+    <button class="example" type="button">How do RAG-Sequence and RAG-Token differ?</button>
+    <button class="example" type="button">How does LLaMA-13B compare with GPT-3?</button>
+  </div>
+</main>
+<form id="form">
+  <textarea id="input" rows="1" maxlength="1000" required aria-label="Your question" placeholder="Ask a question"></textarea>
+  <button id="send">Ask</button>
+</form>
+<script>
+const chat = document.getElementById("chat"), form = document.getElementById("form");
+const input = document.getElementById("input"), send = document.getElementById("send");
+
+// textContent only (never innerHTML), so model or PDF text can't inject markup
+function add(parent, tag, className, text = "") {
+  const el = document.createElement(tag);
+  el.className = className;
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+
+function showAnswer(card, data) {
+  card.className = "answer";
+  card.textContent = "";
+  const text = add(card, "div", "text");
+  const items = [];
+  for (const part of data.answer.split(/(\[\d+\])/)) {
+    const n = /^\[\d+\]$/.test(part) ? Number(part.slice(1, -1)) : 0;
+    if (n < 1 || n > data.sources.length) { text.append(part); continue; }
+    const cite = add(text, "button", "cite", part);
+    cite.type = "button";
+    cite.setAttribute("aria-label", "Show source " + n);
+    cite.onclick = () => { items[n - 1].open = true; items[n - 1].scrollIntoView({ block: "nearest" }); };
+  }
+  if (!data.sources.length) return;
+  const box = add(card, "div", "sources");
+  add(box, "h2", "", "Sources");
+  data.sources.forEach((s, i) => {
+    const item = add(box, "details", "");
+    add(item, "summary", "", `[${i + 1}] ${s.document}, page ${s.page}`);
+    add(item, "p", "", s.snippet + "...");
+    items.push(item);
+  });
+}
+
+async function ask(question) {
+  if (!question || send.disabled) return;
+  document.getElementById("examples")?.remove();
+  send.disabled = true;
+  input.value = "";
+  const bubble = add(chat, "div", "question", question);
+  const card = add(chat, "div", "answer pending", "Searching the papers...");
+  card.scrollIntoView({ block: "end" });
+  try {
+    const res = await fetch("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    showAnswer(card, await res.json());
+  } catch (err) {
+    console.error(err);
+    card.className = "answer error";
+    card.textContent = "Couldn't get an answer. Your question is back in the box, so you can try again.";
+    if (!input.value) input.value = question;
+  }
+  send.disabled = false;
+  bubble.scrollIntoView({ block: "start" });
+  input.focus();
+}
+
+form.onsubmit = (e) => { e.preventDefault(); ask(input.value.trim()); };
+input.onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+};
+document.querySelectorAll(".example").forEach((b) => { b.onclick = () => ask(b.textContent); });
+</script>
+</body>
+</html>
